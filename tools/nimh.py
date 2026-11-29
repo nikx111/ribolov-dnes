@@ -1,9 +1,17 @@
 """Сваля varna.meteo.bg (НИМХ Варна) и записва nimh.json: прогнозата за морето и измерените вълнение и вода по станциите.
 Сайтът е в windows-1251 и не позволява четене от браузъра на друг сайт, затова се сваля оттук на всеки час."""
-import html, json, re, sys, urllib.request
+import html, json, re, sys, time, urllib.request
 from datetime import datetime, timezone
 
-raw = urllib.request.urlopen(urllib.request.Request('http://varna.meteo.bg/', headers={'User-Agent': 'ribolov-dnes/1.0'}), timeout=30).read()
+# varna.meteo.bg is sometimes down (29.11.2026: connection refused). Then its part is kept from the last good run for at most
+# a day and a half, and the buoy, which the safety uses, is still read.
+raw = b''
+for k in range(3):
+    try:
+        raw = urllib.request.urlopen(urllib.request.Request('http://varna.meteo.bg/', headers={'User-Agent': 'ribolov-dnes/1.0'}), timeout=30).read()
+        break
+    except OSError as e:
+        print('varna.meteo.bg:', e); time.sleep(5 * (k + 1))
 s = raw.decode('cp1251', errors='replace')
 t = re.sub(r'<script.*?</script>|<style.*?</style>', '', s, flags=re.S | re.I)
 t = html.unescape(re.sub(r'<[^>]+>', '\n', t))
@@ -31,8 +39,18 @@ for name in ['Шабла', 'Калиакра', 'Варна', 'Емине', 'Ем
 out['stations'] = stations
 v = next((x for x in stations if x['name'] == 'Варна'), None)
 if v: out['varna'] = v
-if not stations and 'sea' not in out:
-    sys.exit('nothing parsed: the page has changed')
+path = sys.argv[1] if len(sys.argv) > 1 else 'nimh.json'
+site = bool(stations or 'sea' in out)
+if site:
+    out['siteAt'] = out['at']
+else:
+    print('varna.meteo.bg: not read' if not raw else 'varna.meteo.bg: nothing parsed, the page has changed')
+    try:
+        old = json.load(open(path, encoding='utf-8')); since = old.get('siteAt') or old['at']
+        if (datetime.now(timezone.utc) - datetime.fromisoformat(since)).total_seconds() < 36 * 3600:
+            out.update({k: old[k] for k in ('title', 'text', 'sea', 'obs', 'stations', 'varna') if k in old}, siteAt=since)
+    except (OSError, ValueError, KeyError) as e:
+        print('old:', e)
 # the NIMH buoy in Varna bay (sea.meteo-varna.net): measured waves, period, water and wind, the last ~2 days (times in UTC)
 def num(x):
     m = re.search(r'-?\d+(?:\.\d+)?', x or '')
@@ -54,7 +72,8 @@ try:
         out['buoyHist'] = [{'t': x['t'], 'hs': x['hs'], 'sst': x['sst']} for x in hist[-60:]]
 except Exception as e:
     print('buoy:', e)
-path = sys.argv[1] if len(sys.argv) > 1 else 'nimh.json'
+if not site and 'buoy' not in out:
+    sys.exit('neither the site nor the buoy could be read')
 # ---- checking the forecast against the buoy. Each run keeps the model's waves and water for the next 24 h; when an hour
 # comes round it is compared with what the buoy measured. The median error of the last 7 days goes to the app, which
 # corrects the forecast with it. "lead0" is the model for the hour itself, "lead24" what it said a day before.
@@ -146,7 +165,7 @@ except Exception as e:
 out['verify'] = ver
 try:  # nothing new: keep the old file, so there is no commit (and no Pages rebuild) every hour
     old = json.load(open(path, encoding='utf-8'))
-    if {k: v for k, v in old.items() if k != 'at'} == {k: v for k, v in out.items() if k != 'at'}:
+    if {k: v for k, v in old.items() if k not in ('at', 'siteAt')} == {k: v for k, v in out.items() if k not in ('at', 'siteAt')}:
         sys.exit(0)
 except (OSError, ValueError):
     pass
