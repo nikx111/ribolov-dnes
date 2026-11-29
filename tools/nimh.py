@@ -87,25 +87,40 @@ try:
         xs = [abs(x) for x in xs if x is not None]
         return round(sum(xs) / len(xs), 2) if xs else None
     P = ver['pairs']
-    d = lambda a, b: [p[a] - p[b] if p.get(a) is not None and p.get(b) is not None else None for p in P]
+    # a water reading the sea cannot have (a broken sensor) is left out; the same rule is in src/advice.js
+    def sst_bad(p):
+        return p.get('sst') is not None and p.get('s0') is not None and abs(p['sst'] - p['s0']) > (3.5 if int(p['t'][5:7]) in (11, 12, 1, 2, 3, 4) else 9)
+    S = [{**p, 'sst': None} if sst_bad(p) else p for p in sorted(P, key=lambda p: p['t'])]
+    d = lambda a, b: [p[a] - p[b] if p.get(a) is not None and p.get(b) is not None else None for p in S]
+    # does the correction help on days it was not made from? the first half gives it, the second half tests it
+    def helps(xs):
+        xs = [x for x in xs if x is not None]
+        if len(xs) < 72: return False
+        k = med(xs[:len(xs) // 2]); t = xs[len(xs) // 2:]
+        return sum(abs(x - k) for x in t) < 0.9 * sum(abs(x) for x in t)
     ver['bias'] = {'n': len(P), 'n24': sum(1 for p in P if p.get('w24') is not None),
                    'wave0': med(d('hs', 'w0')), 'wave24': med(d('hs', 'w24')), 'waveErr24': mae(d('hs', 'w24')), 'waveErr0': mae(d('hs', 'w0')),
-                   'sst0': med(d('sst', 's0')), 'sst24': med(d('sst', 's24'))}
+                   'sst0': med(d('sst', 's0')), 'sst24': med(d('sst', 's24')), 'sstBad': sum(1 for p in P if sst_bad(p)),
+                   'use': {'sst': helps(d('sst', 's0'))}, 'span': [P[0]['t'], P[-1]['t']] if P else None}
 except Exception as e:
     print('verify:', e)
 # ---- the same for the air: Varna airport (METAR LBWN, a real wind gauge and thermometer) against the model for the city
-# point the app uses. The bay buoy's wind is worked out from the waves (its direction is always the wave direction),
-# so it is not used as the truth for the wind.
+# point and the wind model the app uses (ECMWF). The bay buoy's wind is kept next to it: the airport is about 8 km inland and
+# the buoy is out in the bay, so the shore lies between them.
 try:
     ver.setdefault('apairs', []); ver.setdefault('predA', {})
-    hrs = 48 if not ver['apairs'] else 12
+    hrs = 48 if not any(p.get('m') == 'ecmwf' for p in ver['apairs']) else 12
     met = json.load(urllib.request.urlopen(urllib.request.Request(f'https://aviationweather.gov/api/data/metar?ids=LBWN&format=json&hours={hrs}', headers={'User-Agent': 'ribolov-dnes/1.0'}), timeout=40))
-    fa = json.load(urllib.request.urlopen('https://api.open-meteo.com/v1/forecast?latitude=43.2&longitude=27.92&hourly=temperature_2m,wind_speed_10m&past_days=2&forecast_days=2&timezone=GMT&wind_speed_unit=ms', timeout=40))
+    fa = json.load(urllib.request.urlopen('https://api.open-meteo.com/v1/forecast?latitude=43.2&longitude=27.92&hourly=temperature_2m,wind_speed_10m&past_days=2&forecast_days=2&timezone=GMT&wind_speed_unit=ms&models=ecmwf_ifs', timeout=40))
     ha = fa['hourly']; now = datetime.now(timezone.utc)
     amodel = {t + 'Z': (ta, ws) for t, ta, ws in zip(ha['time'], ha['temperature_2m'], ha['wind_speed_10m'])}
     for t, v2 in amodel.items():
         dt = (datetime.fromisoformat(t.replace('Z', '+00:00')) - now).total_seconds() / 3600
-        if 20 <= dt <= 28 and t not in ver['predA']: ver['predA'][t] = list(v2)
+        if 20 <= dt <= 28 and t not in ver['predA']: ver['predA'][t] = list(v2) + ['ecmwf']
+    # pairs made with the old wind model are dropped
+    ver['apairs'] = [p for p in ver['apairs'] if p.get('m') == 'ecmwf']
+    if not all(len(v2) == 3 for v2 in ver['predA'].values()): ver['predA'] = {}
+    bwind = {x['t'][:13] + ':00Z': x.get('wind') for x in hist} if 'hist' in globals() else {}
     seenA = {p['t'] for p in ver['apairs']}
     for m in met:
         rt = (m.get('reportTime') or '')
@@ -115,7 +130,7 @@ try:
         ws = m.get('wspd') if isinstance(m.get('wspd'), (int, float)) else None
         a0 = amodel[t]; a24 = ver['predA'].get(t)
         ver['apairs'].append({'t': t, 'ta': m['temp'], 'ws': round(ws * 0.5144, 1) if ws is not None else None, 't0': a0[0], 'f0': a0[1],
-                              't24': a24[0] if a24 else None, 'f24': a24[1] if a24 else None})
+                              't24': a24[0] if a24 else None, 'f24': a24[1] if a24 else None, 'm': 'ecmwf', 'bw': bwind.get(t)})
         seenA.add(t)
     cut = now.timestamp() - 7 * 86400
     ver['apairs'] = sorted([p for p in ver['apairs'] if datetime.fromisoformat(p['t'].replace('Z', '+00:00')).timestamp() > cut], key=lambda p: p['t'])[-400:]
@@ -123,7 +138,7 @@ try:
     A = ver['apairs']
     da = lambda a, b: [p[a] - p[b] if p.get(a) is not None and p.get(b) is not None else None for p in A]
     ver.setdefault('bias', {}).update({'nA': len(A), 'nA24': sum(1 for p in A if p.get('t24') is not None),
-        'windA0': med(da('ws', 'f0')), 'windA24': med(da('ws', 'f24')), 'windErrA0': mae(da('ws', 'f0')), 'windErrA24': mae(da('ws', 'f24')),
+        'windA0': med(da('ws', 'f0')), 'windA24': med(da('ws', 'f24')), 'windErrA0': mae(da('ws', 'f0')), 'windErrA24': mae(da('ws', 'f24')), 'windB0': med(da('bw', 'f0')), 'windErrB0': mae(da('bw', 'f0')), 'nB': sum(1 for p in A if p.get('bw') is not None), 'spanA': [A[0]['t'], A[-1]['t']] if A else None,
         'temp0': med(da('ta', 't0')), 'temp24': med(da('ta', 't24')), 'tempErr0': mae(da('ta', 't0')), 'tempErr24': mae(da('ta', 't24')),
         'sstErr0': mae(d('sst', 's0')), 'sstErr24': mae(d('sst', 's24'))})
 except Exception as e:
