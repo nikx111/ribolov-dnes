@@ -43,6 +43,18 @@ button:focus-visible,#strip:focus-visible{outline:2px solid var(--buoy);outline-
 @media(max-width:620px){#pho{bottom:auto;top:190px}}
 .op{display:block;width:100%;text-align:left;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin:4px 0;font:500 12.5px/1.35 var(--text);color:var(--foam)}.op[aria-pressed=true]{background:rgba(242,176,75,.22);color:var(--foam);border-color:var(--buoy)}.op span{color:#b9d6d4;font-size:11.5px}
 #prof{pointer-events:auto;touch-action:none;cursor:ew-resize;display:block;width:min(560px,100%);height:96px;border-radius:10px;background:rgba(3,18,25,.6);margin-bottom:9px}#dv{display:inline-block;min-width:3em}
+#top {background:linear-gradient(to bottom,rgba(3,18,25,.58),transparent);padding-top:16px;top:env(safe-area-inset-top,0px);padding-bottom:36px}
+#state.bad {color:var(--foam);background:#8c311c;padding:6px 9px;border-radius:6px;text-shadow:none}
+#facts {background:var(--glass);padding:10px 12px;border-radius:10px;align-self:start}
+#facts dd {font-weight:700}
+@media(max-width:620px){
+  #wave{font-size:34px}#wave small {display:block;margin:4px 0;font-size:15px}
+  #facts {padding:6px;gap:2px 6px;font-size:12px}
+  #state {font-size:13px}#when {font-size:13px}
+  #row {flex-wrap:nowrap;overflow-x:auto;padding-block:4px;pointer-events:auto}
+  #row button {flex:none}
+  #src {max-height:4.5em;overflow:auto;pointer-events:auto}
+}
 </style>
 <canvas id="c" aria-label="Жива симулация на морето пред Варна"></canvas>
 <div class="hud" id="top"><div><h1 id="name"></h1><div id="wave">–</div><div id="when"></div><div id="state"></div><div id="loc" hidden></div></div><dl id="facts"></dl><div id="fish" hidden><button id="fh" aria-expanded="true">Къде да ги търсиш (предположение) −</button><div id="fl"></div><p id="fv"></p><label id="cl">Замятане <b id="cv"></b><input id="cm" type="range" min="15" max="90" step="5" value="50"></label><p id="fp"></p></div></div>
@@ -498,9 +510,13 @@ const LIX={spoon:0,wobbler:1,popper:2,soft:3,pilker:4,bombarda:6,sabiki:7},SENSE
 const STY={wobbler:['steady','twitch','stopgo'],popper:['pop'],soft:['steady','stopgo','jig','drag'],pilker:['steady','twitch','stopgo','jig','drag'],spoon:['steady','stopgo'],bombarda:['steady'],sabiki:['jig']},AVG={steady:1,twitch:.6,stopgo:.65,jig:.45,drag:.3,pop:.4};
 const STN={steady:'равномерно',twitch:'с подръпване',stopgo:'навиване и пауза',jig:'повдигане от дъното и пускане',drag:'бавно влачене по дъното',pop:'попинг: удар и пауза'};
 let planKey='',PLAN=[];
-function bestWork(f){const o=INFO(),B=RB[f.k];if(!B)return[];const mine=SEA.lures.filter(k=>LIX[k]!=null),key=[f.k,castM,Math.round(W.hs*4),o.part,Math.round(o.murk*4),f.y,DIM.foot,DIM.far].join();if(key===planKey)return PLAN;planKey=key;
+function bestWork(f){const o=INFO(),B=RB[f.k];if(!B)return[];const mine=SEA.lures.filter(k=>LIX[k]!=null),key=[f.k,o.season,castM,Math.round(W.hs*4),o.part,Math.round(o.murk*4),f.y,DIM.foot,DIM.far].join();if(key===planKey)return PLAN;planKey=key;
  const light=[.6,1,.5,.18][o.part]*(1-.5*o.murk),R=[];
- for(const lu of mine)for(const st of STY[lu]||[]){const A=B.L[LIX[lu]]*B.Y[RETRI[st]];if(A<.02)continue;const s=SENSE[lu],see=clamp(.3+.6*(s[0]*light+s[1]*.7+s[2]*(B.z?1:.4)),.25,1.4);let top=null;
+ for(const lu of mine)for(const st of STY[lu]||[]){const fish=['spoon','wobbler','soft','pilker'].includes(lu);
+  const factor=f.k==='zargan'&&((o.season===2&&lu==='bombarda')||(o.season===3&&fish))?1.08:
+    f.k==='vrana'&&fish?1.06:f.k==='skorpid'&&o.season===3&&fish?1.14:
+    f.k==='safrid'&&fish?1.01+(o.season===2?.14:0):1;
+  const A=Math.min(1,B.L[LIX[lu]]*factor)*B.Y[RETRI[st]];if(A<.02)continue;const s=SENSE[lu],see=clamp(.3+.6*(s[0]*light+s[1]*.7+s[2]*(B.z?1:.4)),.25,1.4);let top=null;
   for(const S of[.5,.8,1.1,1.5,1.9,2.4,3])for(const wait of lu==='popper'||st==='jig'||st==='drag'||lu==='sabiki'||lu==='bombarda'?[1.3]:[.4,1.3,3,5]){const v=S*AVG[st],d=(v-B.v[0])/B.v[1],sf=.3+.7*Math.exp(-d*d),P=lurePath(lu,st,S,castM,wait);if(!P||P.length<8)continue;let n=0;for(const[q,y]of P){const dd=-bedQ(q),[a,b]=layer(f,dd);if(-y>=a-.2&&-y<=b+.2)n++}
    const share=n/P.length,p=A*sf*(.1+.9*share)*see*(LURE[lu].top&&W.hs>1.2?.6:1);if(!top||p>top.p+1e-4)top={p,lu,st,S,wait,share,v}}
   if(top)R.push(top)}
@@ -551,9 +567,9 @@ function drawStrip(){const dpr=Math.min(devicePixelRatio,2),w=strip.clientWidth,
   sx.beginPath();sx.moveTo(0,base);DATA.t.forEach((t,i)=>sx.lineTo(X(t),Y(DATA.hs[i])));sx.lineTo(w,base);sx.closePath();const g=sx.createLinearGradient(0,0,0,base);g.addColorStop(0,'rgba(190,240,234,.95)');g.addColorStop(1,'rgba(70,160,168,.55)');sx.fillStyle=g;sx.fill();
   sx.font='500 12px Manrope,system-ui,sans-serif';sx.fillStyle='#a9c3c4';sx.textBaseline='alphabetic';let prev='';const d0=fD.format(T0()*1000);DATA.t.forEach(t=>{const d=fD.format(t*1000);if(d!==prev){const x=X(t);const nx=DATA.t.find(q=>fD.format(q*1000)!==d0);if(x+60<w&&(d!==d0||X(nx)>62)){sx.fillRect(x,base,1,5);sx.fillText(d,x+4,h-4)}prev=d}});
   SEA.info.forEach((o,i)=>{if(o.safe||i>DATA.t.length-2)return;sx.fillStyle='rgba(255,122,107,.42)';sx.fillRect(X(DATA.t[i]),0,X(DATA.t[i+1])-X(DATA.t[i]),base)});
-  sx.fillStyle='#ff9a8d';const ly=Math.round(Y(SEA.max));for(let q=0;q<w;q+=9)sx.fillRect(q,ly,5,1);sx.textAlign='right';sx.fillText('граница '+num(SEA.max,1)+' м',w-4,ly<15?ly+13:ly-4);sx.textAlign='left';
+  sx.fillStyle='#ff9a8d';const ly=Math.round(Y(SEA.max));for(let q=0;q<w;q+=9)sx.fillRect(q,ly,5,1);sx.textAlign='right';sx.fillText('граница '+num(SEA.max,2)+' м',w-4,ly<15?ly+13:ly-4);sx.textAlign='left';
   if(SEA.plan){sx.fillStyle='#ffc53d';sx.fillRect(X(SEA.plan),0,1,base);}
-  let bi=0;DATA.hs.forEach((v,i)=>{if(v>DATA.hs[bi])bi=i});const lx=clamp(X(DATA.t[bi])-18,2,w-46);sx.fillStyle='#eef6f3';sx.fillText(num(DATA.hs[bi],1)+' м',lx,Math.max(11,Y(DATA.hs[bi])-4));
+  let bi=0;DATA.hs.forEach((v,i)=>{if(v>DATA.hs[bi])bi=i});const lx=clamp(X(DATA.t[bi])-18,2,w-46);sx.fillStyle='#eef6f3';sx.fillText(num(DATA.hs[bi],2)+' м',lx,Math.max(11,Y(DATA.hs[bi])-4));
   const n=Date.now()/1000;if(n>a&&n<b){sx.fillStyle='rgba(238,246,243,.75)';for(let y=0;y<base;y+=6)sx.fillRect(X(n),y,1,3)}
   const x=X(simT);sx.fillStyle='#ffc53d';sx.fillRect(x-1,0,2,base);sx.beginPath();sx.arc(x,Y(at(simT).hs),5,0,7);sx.fill();
   strip.setAttribute('aria-valuetext',fW.format(simT*1000));strip.setAttribute('aria-valuemin',0);strip.setAttribute('aria-valuemax',DATA.t.length-1);strip.setAttribute('aria-valuenow',Math.round((simT-a)/3600))}
@@ -569,7 +585,7 @@ let optI=0,openK=innerWidth>700?'*':'',fishH='',castM=SEA.cast,PATH=null,pathKey
 /* the fish the path is drawn for: the opened one, else the first */
 const sel=()=>{const L=INFO().fish;return L.find(f=>f.k===openK)||L[0]};
 /* the ways to work it now, best first; a tap draws its path */
-function work(f){const w=bestWork(f);if(!w.length)return'';return'<p><b>Как да я водиш сега</b> (модел от Рибария, твоите примамки):</p>'+w.map((x,i)=>{const deep=x.st==='jig'||x.st==='drag'?', от дъното':x.wait>=3?`, изчакай ${x.wait} с да потъне`:x.lu==='popper'?'':x.wait<1?', навивай веднага':'';return`<button class="op" data-i="${i}" aria-pressed="${i===Math.min(optI,w.length-1)}">${SEA.lureN[x.lu]}${f.g[x.lu]?' ('+f.g[x.lu]+')':''}, ${STN[x.st]}, ${speedW(x.v)}${deep}<br><span>в слоя ${Math.round(x.share*100)}% от пътя</span></button>`}).join('')}
+function work(f){const w=bestWork(f);if(!w.length)return'';return'<p><b>Как да я водиш сега</b> (учебен модел с твоите примамки):</p>'+w.map((x,i)=>{const deep=x.st==='jig'||x.st==='drag'?', от дъното':x.wait>=3?`, изчакай ${x.wait} с да потъне`:x.lu==='popper'?'':x.wait<1?', навивай веднага':'';return`<button class="op" data-i="${i}" aria-pressed="${i===Math.min(optI,w.length-1)}">${SEA.lureN[x.lu]}${f.g[x.lu]?' ('+f.g[x.lu]+')':''}, ${STN[x.st]}, ${speedW(x.v)}${deep}<br><span>около ${Math.round(x.share*100)}% от времето в примерния слой</span></button>`}).join('')}
 function path(){const f=sel();if(!f)return PATH=null;const i=INFO().fish.indexOf(f),z=place(f,i),w=bestWork(f),o=w[Math.min(optI,w.length-1)],A=o?[o.lu,o.st,o.S,o.wait]:[f.lure,f.retr,(LIKES[f.k]||[1])[0],1.3],key=[f.k,...A,castM,Math.round(z.y*10),DIM.foot,DIM.far].join();if(key===pathKey)return;pathKey=key;PATH=lurePath(A[0],A[1],A[2],castM,A[3]);curLure=o?SEA.lureN[o.lu]:(f.how.split(', ')[1]||'примамка');inLay=0;if(!PATH)return;
   const v=[];let n=0;PATH.forEach(([q,y])=>{const d=-bedAt(q),[a,b]=layer(f,d),ok=-y>=a-.25&&-y<=b+.25;if(ok)n++;v.push(...world(z.lat,y,q),ok?1:0)});inLay=n/PATH.length;gl.bindBuffer(gl.ARRAY_BUFFER,pathB);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW)}
 const verdict=()=>{const f=sel();if(!f||!PATH)return f&&f.how?'За този начин няма пътека: стръвта стои на място.':'';if(f.far&&f.q>castM+5)return`${f.n} е на около ${f.q} м според рибарите. С ${castM} м не го стигаш, макар примамката да е в слоя му.`;const L=PATH[PATH.length>>1],d=-bedAt(L[0]),[a,b]=layer(f,d),p=Math.round(inLay*100);return`Зелено: в слоя на ${f.n.toLowerCase()}. По груба симулация примамката е там ${p}% от пътя.`+(p<40?(-L[1]<a?' Излиза по-високо; при по-бавно водене ще е по-дълбоко. Не е измерено.':-L[1]>b?' Излиза по-дълбоко; при бързо навиване ще е по-високо. Не е измерено.':''):'')};
@@ -589,18 +605,18 @@ function profile(){const dpr=Math.min(devicePixelRatio,2),w=prof.clientWidth,h=p
 let pd=false;const pSet=e=>{const r=prof.getBoundingClientRect();distT=clamp((e.clientX-r.left-26)/(r.width-32)*pMax,BEACH?14:4.6,90);$('dr').value=distT};prof.onpointerdown=e=>{pd=true;prof.setPointerCapture(e.pointerId);pSet(e)};prof.onpointermove=e=>{if(pd)pSet(e)};prof.onpointerup=prof.onpointercancel=()=>pd=false;
 $('cm').oninput=()=>{castM=+$('cm').value;$('cv').textContent=castM+' м';try{localStorage.rvCast=JSON.stringify(castM)}catch(e){}hud(true)};$('cm').value=castM;$('cv').textContent=castM+' м';$('fl').onclick=e=>{const op=e.target.closest('.op');if(op){optI=+op.dataset.i;hud(true);return}const b=e.target.closest('.fi');if(b){optI=0,openK=b.getAttribute('aria-expanded')==='true'?'':b.dataset.k;hud(true)}};
 let hudT=0;function hud(force){const n=performance.now();if(!force&&n-hudT<120)return;hudT=n;if(!W)return;
-  $('wave').innerHTML=num(W.hs,1)+'<small>м вълна</small>';const w=fW.format(simT*1000);$('when').textContent=w[0].toUpperCase()+w.slice(1);
+  $('wave').innerHTML=num(W.hs,2)+'<small> м при брега</small>';const w=fW.format(simT*1000);$('when').textContent=w[0].toUpperCase()+w.slice(1);
   const o=INFO(),st=$('state');
   const why=o.warn||(o.gust>15?'пориви до '+num(o.gust,0)+' м/с':'');
-  st.className=o.safe?'':'bad';st.textContent=o.safe?'Под границата за това място ('+num(SEA.max,1)+' м)':'Опасно'+(why?': '+why:'');
+  st.className=o.safe?'':'bad';st.textContent=o.safe?'Праг за мястото · '+num(SEA.max,2)+' м':'Опасно'+(why?': '+why:'');
   $('bLit').hidden=!dark;$('bLit').setAttribute('aria-pressed',lit);$('bLit').textContent=lit?'Истинска светлина':'Освети';if(dive)profile();
-  const lo=localHs(),lt=lo.h<W.hs*.8;$('loc').hidden=!lt;if(lt)$('loc').textContent='Пред теб, до 50 м: около '+num(lo.h,1)+' м. '+(lo.ex<.6?'Завет е зад брега или буната. ':'')+(lo.sh<.8?'Плитко е, голямата вълна вече се е счупила по-навътре'+(DIM.src==='предположено'?' (дълбочината е предположена).':'.'):'');
-  const rows=[['Вятър',num(W.wind,0)+' м/с от '+rose(W.windDir)],['',o.rel],['Вълна от',rose(W.wvDir)],['',o.wrel],['Открито море',num(W.open,1)+' м'],['Период',num(W.per,1)+' с'],['Вода',num(W.sst,1)+' °C']];
+  const lo=localHs(),lt=lo.h<W.hs*.8;$('loc').hidden=!lt;if(lt)$('loc').textContent='Пред теб, до 50 м: около '+num(lo.h,1)+' м. '+(lo.ex<.6?'Завет е зад брега или буната. ':'')+(lo.sh<.8?'Плитко е, голямата вълна вече се е счупила по-навътре'+(DIM.src.includes('примерен')?' (дълбочината е предположена).':'.'):'');
+  const rows=[['Вятър',num(W.wind,0)+' м/с от '+rose(W.windDir)],['',o.rel],['Вълна от',rose(W.wvDir)],['',o.wrel],['В открито море',num(W.open,2)+' м'],['За риска',num(W.app,2)+' м'],['Период',num(W.per,1)+' с'],['Вода',num(W.sst,1)+' °C']];
   const f0=o.fish[0];rows.push(['Шанс',f0?f0.n+': '+f0.l:'–']);
   if(dive){const none=o.fish.every(f=>f.p<.1),h=(none?'<p>В този час почти няма шанс. Това са слоевете, в които се търсят.</p>':'')+o.fish.map(f=>{const K=SEA.kb[f.k],on=openK===f.k||openK==='*'&&f===o.fish[0];return`<button class="fi" data-k="${f.k}" aria-expanded="${on}" style="--c:${f.col}"><b>${f.n}</b> <i>${f.l}</i><br>${f.t}${f.far?', '+f.q+' м навътре':''}${f.far&&f.q>castM+5?'<br><span>Извън твоето замятане ('+castM+' м). Бомбардата или по-тежък пилкер стигат по-далеч.</span>':''}</button>`+(on?`<div class="fd"><img src="fish/${f.k}.jpg" alt="${f.n}" loading="lazy">${f.now?'<p><b>Сега:</b> '+f.now+'</p>':''}${f.why?'<p><b>Пречи:</b> '+f.why+'</p>':''}${work(f)}${f.how?'<p><b>Съветът в „Кълве ли?“:</b> '+f.how+'</p>':''}${K.facts.map(x=>`<p><em>${x[0]==='н'?'наука':'рибари'}</em> ${x[1]}</p>`).join('')}<p class="sr">${K.src.map(x=>`<a href="${x[1]}" target="_blank" rel="noopener">${x[0]}</a>`).join(' · ')}${K.pic?`<br>Снимка: <a href="${K.pic.u}" target="_blank" rel="noopener">${K.pic.a}</a>, ${K.pic.l}`:''}</p></div>`:'')}).join('');
     if(h!==fishH){fishH=h;$('fl').innerHTML=h}path();$('fv').textContent=verdict();$('fp').textContent=num(dist,0)+' м от '+(BEACH?'водата':'ръба')+', дълбоко '+num(-bedAt(dist),1)+' м ('+DIM.src+')'+(o.murk>.35?'. Водата вероятно е мътна.':'.')}
   $('facts').innerHTML=rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('');
-  $('src').textContent=(lit&&dark?'Осветено като по обяд, за да се вижда; в този час е тъмно. ':'')+{buoy:'Вълната е измерена от шамандурата.',ratio:'Вълната е прогноза, поправена по шамандурата.',model:'Вълната е само прогноза.'}[o.by]+(W.app-W.hs>=.1?' За „опасно“ се ползва '+num(W.app,1)+' м.':'')+' Облаците, снегът и дъждът са от прогнозата, не са снимка. '+(dive?'Слоят и поведението са от източниците за вида, не са измерени. Където няма данни за разстоянието, рибите са нарисувани на 10–20 м. Броят следва шанса.':'Брегът е по карта (© OpenStreetMap contributors), хоризонтът по релефа (Terrain Tiles); сградите ги няма. Височина и дъно: '+DIM.src+''+'. Жълтата шамандура е на 40 м.');drawStrip()}
+  $('src').textContent=(lit&&dark?'Осветено като по обяд, за да се вижда; в този час е тъмно. ':'')+{buoy:'Вълната е измерена от шамандурата.',ratio:'Вълната е прогноза, поправена по шамандурата.',model:'Вълната е само прогноза.'}[o.by]+' Оценката за риска допуска и друга посока.'+' Облаците, снегът и дъждът са от прогнозата, не са снимка. '+(dive?'Слоят и движението са примерни. Делът от времето в слоя не показва шанс за улов. Където няма данни за разстоянието, рибите са нарисувани на 10–20 м. Броят следва шанса.':'Брегът е по карта (© OpenStreetMap contributors), хоризонтът по релефа (Terrain Tiles); сградите ги няма. Височина и дъно: '+DIM.src+''+'. Жълтата шамандура е на 40 м.');drawStrip()}
 const tr=$('trace'),tx=tr.getContext('2d'),hist=[];function trace(){if(!tr.offsetParent)return;hist.push([wt,hBuoy]);while(hist.length&&hist[0][0]<wt-60)hist.shift();if(frames%3)return;tx.clearRect(0,0,380,80);const m=Math.max(.35,W.hs*1.1);tx.fillStyle='rgba(220,240,238,.3)';tx.fillRect(0,40,380,1);tx.beginPath();hist.forEach(([t,h],i)=>{const x=366-(wt-t)/60*366,y=40-h/m*36;i?tx.lineTo(x,y):tx.moveTo(x,y)});tx.strokeStyle='#eef6f3';tx.lineWidth=2.5;tx.lineJoin='round';tx.stroke();tx.beginPath();tx.arc(366,40-hBuoy/m*36,6,0,7);tx.fillStyle='#ffc53d';tx.fill()}
 
 /* ---------- sound ---------- */
@@ -613,7 +629,7 @@ function sound(){if(!au||!au.on||frames%4)return;const t=au.A.currentTime,u=cam[
 /* ---------- frame ---------- */
 let VWp=0,VH=0,hdr,hz,hf,LP=[0,0,0];const TAGS=[];
 /* the layer in metres under the surface, where it is d deep */
-function layer(f,d){const y=f.y;return y==='low'?[d*.5,d]:y==='upper'?[0,Math.max(1,d*.65)]:y==='over'?[Math.max(.3,d-1.4),d]:y==='bed'?[d-.3,d]:[Math.max(0,y[0]-.3),Math.min(y[1],d)]}
+function layer(f,d){const y=f.y;return y==='lower'?[d*.68,d]:y==='low'?[d*.5,d]:y==='upper'?[0,Math.max(1,d*.65)]:y==='over'?[Math.max(.3,d-1.4),d]:y==='bed'?[d-.3,d]:[Math.max(0,y[0]-.3),Math.min(y[1],d)]}
 /* where a school is drawn: its layer, cut to the depth there; side by side along the cast */
 function place(f,i){const por=innerWidth<innerHeight,lat=[0,-1,1,-2,2][i]*(por?1.7:3),q=f.q>=40?f.q:f.q?Math.max(f.q,8.6):f.foam?(BEACH?clamp(INFO().brk,20,55):8.6):BEACH?34:9.5+i*1.5,d=-bedAt(q),bot=f.y==='bed',[a,b]=layer(f,d),y=-Math.max(.3,(a+b)/2);
   return{q,lat,p:world(lat,0,q),y,amp:Math.max(0,(b-a)*.25),th:clamp((b-a)*.5,.12,1.1),r:bot?1.1:1.7,slow:f.k==='skorpid'||f.k==='kalkan'?.02:bot?.35:1,bot}}
