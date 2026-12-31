@@ -1,5 +1,5 @@
 // Кълве ли?: works offline. The app shell is cached; the sea data always comes from the network when there is one.
-const V = 'rv-mybnem2r', SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-512.png', ...['lefer', 'zargan', 'safrid', 'palamud', 'lavrak', 'karagyoz', 'popche', 'skorpid', 'kefal', 'vrana', 'kalkan'].map((k) => 'fish/' + k + '.jpg')];
+const V = 'rv-mybo70qu', SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-512.png', ...['lefer', 'zargan', 'safrid', 'palamud', 'lavrak', 'karagyoz', 'popche', 'skorpid', 'kefal', 'vrana', 'kalkan'].map((k) => 'fish/' + k + '.jpg')];
 const WAIT = 6000; // on a weak signal: after this long the saved copy is shown, the new one is saved when it comes
 const bare = (url) => { const u = new URL(url); return u.origin + u.pathname; }; // one copy per file, without ?...
 self.addEventListener('install', (e) => { e.waitUntil((async () => {
