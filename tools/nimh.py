@@ -141,6 +141,8 @@ try:
     if not all(len(v2) == 3 for v2 in ver['predA'].values()): ver['predA'] = {}
     bwind = {x['t'][:13] + ':00Z': x.get('wind') for x in hist} if 'hist' in globals() else {}
     seenA = {p['t'] for p in ver['apairs']}
+    for p in ver['apairs']:  # the buoy's hour often comes after the airport's
+        if p.get('bw') is None: p['bw'] = bwind.get(p['t'])
     for m in met:
         rt = (m.get('reportTime') or '')
         if rt[14:16] != '00' or m.get('temp') is None: continue
